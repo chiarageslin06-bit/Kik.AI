@@ -100,6 +100,7 @@ export interface LocalizedContent {
     disclaimer: string;
   };
   voice: {
+    greetingSpoken: string;
     statusIdle: string;
     statusConnecting: string;
     statusListening: string;
@@ -262,29 +263,31 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
       disclaimer: 'Answers are grounded strictly in Chiara Geslin’s CV and profile.',
     },
     voice: {
-      statusIdle: 'Ready for a live voice conversation',
-      statusConnecting: 'Starting Kik.AI voice…',
+      greetingSpoken:
+        'Hello! I’m Kik.AI, Chiara’s personal assistant. Ask me anything about her experience at OMD, her international studies, or her skills.',
+      statusIdle: 'Ready to talk',
+      statusConnecting: 'Starting voice…',
       statusListening: 'Listening — speak in English, French, or Spanish',
-      statusProcessing: 'Kik.AI is preparing a spoken reply…',
+      statusProcessing: 'Kik.AI is thinking…',
       statusMuted: 'Microphone muted',
       statusSpeaking: 'Kik.AI is speaking…',
       statusError: 'Voice connection paused',
       helperText:
-        'Tap once to speak with Kik.AI in English, French, or Spanish—or ask directly below to hear the spoken answer.',
-      startButton: 'Start Voice Conversation',
-      sendTurnButton: 'Send Speech',
-      muteButton: 'Mute Mic',
-      unmuteButton: 'Unmute Mic',
-      endButton: 'End Call',
+        'Tap once to speak naturally, or tap a question below to hear Kik.AI answer aloud.',
+      startButton: 'Talk to Kik.AI',
+      sendTurnButton: 'Send Now',
+      muteButton: 'Mute',
+      unmuteButton: 'Unmute',
+      endButton: 'Stop',
       noMicFallback:
-        'Microphone unavailable on this device or browser — type below or tap a suggested topic to hear Kik.AI speak.',
-      typePlaceholder: 'Type a question to hear Kik.AI answer aloud…',
+        'Microphone unavailable on this browser — type or tap a question below to hear Kik.AI speak.',
+      typePlaceholder: 'Type a question to hear Kik.AI…',
       speakLabel: 'Send & hear reply',
       youSpeaker: 'You',
       transcriptTitle: 'Voice Transcript',
       switchToText: 'Switch to text chat',
       transcriptPlaceholder:
-        'Spoken questions and Kik.AI’s audio replies will appear here automatically.',
+        'Spoken questions and Kik.AI’s audio replies appear here automatically.',
     },
     cvModal: {
       title: 'Chiara Geslin — Curriculum Vitae',
@@ -674,29 +677,31 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
       disclaimer: 'Les réponses s’appuient strictement sur le CV et le profil de Chiara Geslin.',
     },
     voice: {
-      statusIdle: 'Prêt pour une conversation vocale',
-      statusConnecting: 'Démarrage de la voix Kik.AI…',
+      greetingSpoken:
+        'Bonjour ! Je suis Kik.AI, l’assistant personnel de Chiara. Posez-moi vos questions sur son expérience chez OMD, son parcours international ou ses qualités.',
+      statusIdle: 'Prêt à échanger à l’oral',
+      statusConnecting: 'Démarrage de la voix…',
       statusListening: 'À l’écoute — parlez en français, anglais ou espagnol',
-      statusProcessing: 'Kik.AI prépare sa réponse vocale…',
+      statusProcessing: 'Kik.AI prépare sa réponse…',
       statusMuted: 'Microphone coupé',
       statusSpeaking: 'Kik.AI vous répond…',
       statusError: 'Connexion vocale interrompue',
       helperText:
-        'Touchez le bouton pour parler avec Kik.AI en français, anglais ou espagnol, ou écrivez ci-dessous pour écouter la réponse.',
-      startButton: 'Démarrer l’appel vocal',
-      sendTurnButton: 'Envoyer ma question',
-      muteButton: 'Couper le micro',
-      unmuteButton: 'Réactiver le micro',
-      endButton: 'Terminer l’appel',
+        'Touchez une fois pour parler naturellement, ou choisissez une question ci-dessous pour écouter la réponse.',
+      startButton: 'Parler à Kik.AI',
+      sendTurnButton: 'Envoyer',
+      muteButton: 'Silencieux',
+      unmuteButton: 'Réactiver',
+      endButton: 'Arrêter',
       noMicFallback:
-        'Micro indisponible sur cet appareil ou navigateur — posez votre question ci-dessous pour entendre Kik.AI répondre à voix haute.',
-      typePlaceholder: 'Écrivez une question pour entendre Kik.AI…',
+        'Micro indisponible sur ce navigateur — écrivez ou touchez une question ci-dessous pour écouter Kik.AI.',
+      typePlaceholder: 'Écrivez une question pour écouter Kik.AI…',
       speakLabel: 'Envoyer et écouter',
       youSpeaker: 'Vous',
       transcriptTitle: 'Transcription vocale',
       switchToText: 'Passer à l’écrit',
       transcriptPlaceholder:
-        'Vos questions orales et les réponses audio de Kik.AI apparaîtront ici.',
+        'Vos questions orales et les réponses audio de Kik.AI apparaissent ici automatiquement.',
     },
     cvModal: {
       title: 'Chiara Geslin — Curriculum Vitae',
@@ -1087,22 +1092,24 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
       disclaimer: 'Las respuestas se basan estrictamente en el CV y perfil de Chiara Geslin.',
     },
     voice: {
-      statusIdle: 'Listo para una conversación por voz',
-      statusConnecting: 'Iniciando la voz de Kik.AI…',
+      greetingSpoken:
+        '¡Hola! Soy Kik.AI, el asistente personal de Chiara. Pregúntame lo que quieras sobre su experiencia en OMD, su formación internacional o sus habilidades.',
+      statusIdle: 'Listo para hablar',
+      statusConnecting: 'Iniciando voz…',
       statusListening: 'Escuchando — habla en español, inglés o francés',
       statusProcessing: 'Kik.AI está preparando su respuesta…',
       statusMuted: 'Micrófono silenciado',
       statusSpeaking: 'Kik.AI está hablando…',
       statusError: 'Conexión de voz en pausa',
       helperText:
-        'Pulsa para hablar con Kik.AI en español, inglés o francés, o escribe abajo para escuchar la respuesta en voz alta.',
-      startButton: 'Iniciar llamada de voz',
-      sendTurnButton: 'Enviar voz',
-      muteButton: 'Silenciar micro',
-      unmuteButton: 'Activar micro',
-      endButton: 'Finalizar llamada',
+        'Pulsa una vez para hablar con naturalidad o elige una pregunta abajo para escuchar la respuesta.',
+      startButton: 'Hablar con Kik.AI',
+      sendTurnButton: 'Enviar',
+      muteButton: 'Silenciar',
+      unmuteButton: 'Activar',
+      endButton: 'Detener',
       noMicFallback:
-        'Micrófono no disponible en este dispositivo o navegador — escribe abajo para escuchar la respuesta de Kik.AI en voz alta.',
+        'Micrófono no disponible en este navegador — escribe o pulsa una pregunta abajo para oír a Kik.AI.',
       typePlaceholder: 'Escribe una pregunta para oír a Kik.AI…',
       speakLabel: 'Enviar y escuchar',
       youSpeaker: 'Tú',

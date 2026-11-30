@@ -18,6 +18,8 @@ import {
   encodeWavBase64,
   float32ToPcm16Base64,
   resampleFloat32,
+  selectBestSpeechVoice,
+  speechLangToBcp47,
 } from './audioUtils';
 
 test('OPENING_MESSAGE contains required bilingual greeting and language prompt', () => {
@@ -148,4 +150,22 @@ test('resampleFloat32 and encodeWavBase64 produce valid 16kHz RIFF WAV audio', (
   assert.equal(bytes.subarray(8, 12).toString('ascii'), 'WAVE');
   assert.equal(bytes.readUInt32LE(24), 16000);
   assert.equal(bytes.length, 44 + 1600 * 2);
+});
+
+test('speechLangToBcp47 and selectBestSpeechVoice pick natural locale-matched voices', () => {
+  assert.equal(speechLangToBcp47('en'), 'en-US');
+  assert.equal(speechLangToBcp47('fr'), 'fr-FR');
+  assert.equal(speechLangToBcp47('es'), 'es-ES');
+
+  const voices = [
+    { name: 'English Basic', lang: 'en-GB', localService: false, default: false },
+    { name: 'Google US English', lang: 'en_US', localService: false, default: false },
+    { name: 'Amélie Enhanced', lang: 'fr-CA', localService: true, default: false },
+    { name: 'Google français', lang: 'fr-FR', localService: false, default: false },
+    { name: 'Thomas', lang: 'fr-FR', localService: true, default: true },
+  ];
+
+  assert.equal(selectBestSpeechVoice(voices, 'en')?.name, 'Google US English');
+  assert.equal(selectBestSpeechVoice(voices, 'fr')?.name, 'Thomas');
+  assert.equal(selectBestSpeechVoice(voices, 'es'), null);
 });

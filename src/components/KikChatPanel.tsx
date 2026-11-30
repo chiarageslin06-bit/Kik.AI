@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare, Mic, RotateCcw, Send } from 'lucide-react';
 import { OPENING_MESSAGE, type ChatTurn } from '../lib/chiaraProfile';
-import type { LocalizedContent } from '../lib/translations';
+import type { LocalizedContent, SupportedLocale } from '../lib/translations';
 import { ChatMessageContent } from './ChatMessageContent';
 import { LiveVoicePanel } from './LiveVoicePanel';
 
@@ -10,6 +10,7 @@ interface UiMessage extends ChatTurn {
 }
 
 interface KikChatPanelProps {
+  locale: SupportedLocale;
   queuedPrompt: { id: number; text: string } | null;
   copy: LocalizedContent['chat'];
   voiceCopy: LocalizedContent['voice'];
@@ -27,6 +28,7 @@ function createInitialMessages(): UiMessage[] {
 }
 
 export const KikChatPanel: React.FC<KikChatPanelProps> = ({
+  locale,
   queuedPrompt,
   copy,
   voiceCopy,
@@ -193,7 +195,7 @@ export const KikChatPanel: React.FC<KikChatPanelProps> = ({
   return (
     <aside
       aria-label="Kik.AI Career Assistant"
-      className="flex h-[calc(100dvh-11.5rem)] min-h-[460px] flex-col overflow-hidden rounded-2xl border border-[#E2D9CE] bg-[#F2EDE6] shadow-sm lg:sticky lg:top-22 lg:h-[calc(100vh-7.5rem)] lg:min-h-[560px]"
+      className="flex h-[calc(100dvh-11.5rem)] min-h-[460px] flex-col overflow-hidden rounded-2xl border border-[#E2D9CE] bg-[#F2EDE6] shadow-sm lg:sticky lg:top-22 lg:h-[calc(100dvh-9.5rem)] lg:min-h-[500px]"
     >
       {/* Assistant Header */}
       <div className="flex items-center justify-between gap-3 border-b border-[#E2D9CE] bg-[#FAF8F5] px-5 py-3.5">
@@ -260,6 +262,7 @@ export const KikChatPanel: React.FC<KikChatPanelProps> = ({
 
       {mode === 'voice' ? (
         <LiveVoicePanel
+          locale={locale}
           onReturnToText={() => setMode('text')}
           copy={voiceCopy}
           quickPrompts={quickPrompts}

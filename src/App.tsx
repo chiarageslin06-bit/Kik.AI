@@ -217,6 +217,7 @@ export default function App() {
             }`}
           >
             <KikChatPanel
+              locale={locale}
               queuedPrompt={queuedPrompt}
               copy={content.chat}
               voiceCopy={content.voice}

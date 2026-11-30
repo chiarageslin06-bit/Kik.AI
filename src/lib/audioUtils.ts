@@ -125,3 +125,66 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
   }
   return buffer;
 }
+
+export type SpeechLang = 'en' | 'fr' | 'es';
+
+export interface SpeechVoiceDescriptor {
+  name: string;
+  lang: string;
+  localService?: boolean;
+  default?: boolean;
+}
+
+export function speechLangToBcp47(lang: SpeechLang): string {
+  if (lang === 'fr') return 'fr-FR';
+  if (lang === 'es') return 'es-ES';
+  return 'en-US';
+}
+
+export function selectBestSpeechVoice<T extends SpeechVoiceDescriptor>(
+  voices: readonly T[],
+  lang: SpeechLang
+): T | null {
+  if (!voices || voices.length === 0) return null;
+  const prefix = `${lang}-`;
+  const exactTarget = speechLangToBcp47(lang).toLowerCase();
+
+  const matching = voices.filter((v) => {
+    const normalized = (v.lang || '').toLowerCase().replace('_', '-');
+    return normalized === lang || normalized.startsWith(prefix);
+  });
+
+  if (matching.length === 0) return null;
+
+  const score = (v: T): number => {
+    let s = 0;
+    const normalized = (v.lang || '').toLowerCase().replace('_', '-');
+    const name = (v.name || '').toLowerCase();
+    if (normalized === exactTarget) s += 20;
+    if (v.localService) s += 10;
+    if (
+      name.includes('natural') ||
+      name.includes('neural') ||
+      name.includes('enhanced') ||
+      name.includes('premium')
+    ) {
+      s += 15;
+    }
+    if (
+      name.includes('google') ||
+      name.includes('amélie') ||
+      name.includes('amelie') ||
+      name.includes('thomas') ||
+      name.includes('samantha') ||
+      name.includes('monica') ||
+      name.includes('paul') ||
+      name.includes('julie')
+    ) {
+      s += 8;
+    }
+    if (v.default) s += 3;
+    return s;
+  };
+
+  return [...matching].sort((a, b) => score(b) - score(a))[0] ?? matching[0];
+}

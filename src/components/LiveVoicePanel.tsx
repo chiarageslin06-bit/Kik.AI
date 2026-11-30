@@ -5,9 +5,12 @@ import {
   computeAudioRms,
   encodeWavBase64,
   resampleFloat32,
+  selectBestSpeechVoice,
+  speechLangToBcp47,
+  type SpeechLang,
 } from '../lib/audioUtils';
 import type { ChatTurn } from '../lib/chiaraProfile';
-import type { LocalizedContent } from '../lib/translations';
+import type { LocalizedContent, SupportedLocale } from '../lib/translations';
 
 type VoiceStatus =
   | 'idle'
@@ -25,14 +28,15 @@ interface TranscriptEntry {
 }
 
 interface LiveVoicePanelProps {
+  locale: SupportedLocale;
   onReturnToText: () => void;
   copy: LocalizedContent['voice'];
   quickPrompts: LocalizedContent['quickPrompts'];
 }
 
 const TARGET_SAMPLE_RATE = 16000;
-const SPEECH_RMS_THRESHOLD = 0.022;
-const SILENCE_HANGOVER_MS = 1350;
+const SPEECH_RMS_THRESHOLD = 0.015;
+const SILENCE_HANGOVER_MS = 1150;
 const MAX_RECORDED_SECONDS = 18;
 const SILENT_WAV_DATA_URI =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
@@ -58,6 +62,7 @@ function mergeFloat32Chunks(chunks: Float32Array[]): Float32Array<ArrayBuffer> {
 }
 
 export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
+  locale,
   onReturnToText,
   copy,
   quickPrompts,
@@ -78,7 +83,10 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const activeSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
+  const speechTimerRef = useRef<number | null>(null);
+  const speechCheckIntervalRef = useRef<number | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
 
   const isMountedRef = useRef(true);
   const isCallActiveRef = useRef(false);
@@ -101,6 +109,10 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
 
   useEffect(() => {
     transcriptsRef.current = transcripts;
+    const el = transcriptScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [transcripts]);
 
   const unlockAudio = useCallback(() => {
@@ -134,9 +146,37 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
         el.muted = false;
       }
     }
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.getVoices();
+        const primer = new SpeechSynthesisUtterance('');
+        primer.volume = 0;
+        window.speechSynthesis.speak(primer);
+      } catch {
+        // Ignore speech synthesis unlock errors
+      }
+    }
   }, []);
 
   const stopPlayback = useCallback(() => {
+    if (speechTimerRef.current !== null) {
+      window.clearTimeout(speechTimerRef.current);
+      speechTimerRef.current = null;
+    }
+    if (speechCheckIntervalRef.current !== null) {
+      window.clearInterval(speechCheckIntervalRef.current);
+      speechCheckIntervalRef.current = null;
+    }
+
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speechSynthesis cancel errors
+      }
+    }
+
     if (activeSourceRef.current) {
       try {
         activeSourceRef.current.onended = null;
@@ -297,6 +337,102 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
     [stopPlayback]
   );
 
+  const speakWithBrowserTts = useCallback(
+    async (text: string, speechLang: SpeechLang): Promise<void> => {
+      stopPlayback();
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        return;
+      }
+
+      isSpeakingRef.current = true;
+      if (isMountedRef.current) {
+        setStatus('speaking');
+        setAudioLevel(0.42);
+      }
+
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (speechTimerRef.current !== null) {
+            window.clearTimeout(speechTimerRef.current);
+            speechTimerRef.current = null;
+          }
+          if (speechCheckIntervalRef.current !== null) {
+            window.clearInterval(speechCheckIntervalRef.current);
+            speechCheckIntervalRef.current = null;
+          }
+          resolve();
+        };
+
+        try {
+          const synth = window.speechSynthesis;
+          const utterance = new SpeechSynthesisUtterance(cleaned);
+          utterance.lang = speechLangToBcp47(speechLang);
+          utterance.rate = 1.02;
+          utterance.pitch = 1.0;
+
+          const voices = synth.getVoices();
+          const preferredVoice = selectBestSpeechVoice(voices, speechLang);
+          if (preferredVoice) {
+            utterance.voice = preferredVoice;
+          }
+
+          let hasStartedSpeaking = false;
+          utterance.onstart = () => {
+            hasStartedSpeaking = true;
+          };
+          utterance.onend = finish;
+          utterance.onerror = finish;
+
+          const estimatedMs = Math.min(22000, Math.max(3500, cleaned.length * 85));
+          speechTimerRef.current = window.setTimeout(finish, estimatedMs);
+
+          synth.speak(utterance);
+
+          // Avoid stalling if browser has no system TTS voices (e.g., headless) or drops onend
+          let elapsedMs = 0;
+          speechCheckIntervalRef.current = window.setInterval(() => {
+            elapsedMs += 350;
+            const active = synth.speaking || synth.pending;
+            if (active) {
+              hasStartedSpeaking = true;
+              return;
+            }
+            if ((hasStartedSpeaking && elapsedMs >= 350) || elapsedMs >= 700) {
+              finish();
+            }
+          }, 350);
+        } catch {
+          finish();
+        }
+      });
+
+      isSpeakingRef.current = false;
+    },
+    [stopPlayback]
+  );
+
+  const playVoiceResponse = useCallback(
+    async (opts: {
+      audioBase64?: string | null;
+      text?: string;
+      speechLang?: SpeechLang;
+    }) => {
+      if (opts.audioBase64) {
+        await playWavAudio(opts.audioBase64);
+        return;
+      }
+      if (opts.text) {
+        await speakWithBrowserTts(opts.text, opts.speechLang ?? locale);
+      }
+    },
+    [locale, playWavAudio, speakWithBrowserTts]
+  );
+
   const buildHistory = useCallback((): ChatTurn[] => {
     return transcriptsRef.current.slice(-10).map((t) => ({
       role: t.role,
@@ -342,7 +478,8 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           empty?: boolean;
           userTranscript?: string;
           assistantText?: string;
-          audioBase64?: string;
+          audioBase64?: string | null;
+          speechLang?: SpeechLang;
           error?: string;
         };
 
@@ -365,9 +502,11 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           appendTranscript('model', data.assistantText);
         }
 
-        if (data.audioBase64) {
-          await playWavAudio(data.audioBase64);
-        }
+        await playVoiceResponse({
+          audioBase64: data.audioBase64,
+          text: data.assistantText,
+          speechLang: data.speechLang ?? locale,
+        });
 
         isProcessingRef.current = false;
         resumeAfterReply();
@@ -385,7 +524,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
         abortControllerRef.current = null;
       }
     },
-    [appendTranscript, buildHistory, playWavAudio, resumeAfterReply]
+    [appendTranscript, buildHistory, locale, playVoiceResponse, resumeAfterReply]
   );
 
   const flushRecordedTurn = useCallback(() => {
@@ -397,7 +536,6 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
     if (chunks.length === 0) return;
 
     const merged = mergeFloat32Chunks(chunks);
-    // Require at least ~0.25s of audio
     if (merged.length < TARGET_SAMPLE_RATE * 0.25) {
       return;
     }
@@ -492,7 +630,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
             lastSpeechAtRef.current = now;
           } else if (
             speechDetectedRef.current &&
-            bufferedSamples >= TARGET_SAMPLE_RATE * 0.7 &&
+            bufferedSamples >= TARGET_SAMPLE_RATE * 0.6 &&
             now - lastSpeechAtRef.current >= SILENCE_HANGOVER_MS
           ) {
             flushRecordedTurn();
@@ -503,7 +641,6 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
             if (speechDetectedRef.current) {
               flushRecordedTurn();
             } else {
-              // Keep rolling ~1.5s pre-speech window
               while (
                 recordedChunksRef.current.length > 6 &&
                 recordedChunksRef.current.reduce((s, c) => s + c.length, 0) >
@@ -531,45 +668,39 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       setMicAvailable(false);
     }
 
-    // Speak warm bilingual opening greeting immediately
+    // Speak warm localized greeting immediately; never fail if Gemini TTS quota is reached
     try {
-      const greetingText =
-        "Hello! Bonjour! I’m Kik.AI, Chiara’s personal assistant. What would you like to know about Chiara? Feel free to ask in English, French, or Spanish!";
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
       const res = await fetch('/api/voice/speak', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: greetingText }),
+        body: JSON.stringify({ text: copy.greetingSpoken, lang: locale }),
         signal: controller.signal,
       });
 
       const data = (await res.json()) as {
         text?: string;
-        audioBase64?: string;
-        error?: string;
+        audioBase64?: string | null;
+        speechLang?: SpeechLang;
       };
 
-      if (!res.ok || data.error) {
-        throw new Error(data.error || 'Unable to start Kik.AI voice.');
-      }
+      const spokenGreeting = res.ok && data.text ? data.text : copy.greetingSpoken;
+      appendTranscript('model', spokenGreeting);
 
-      if (data.text) {
-        appendTranscript('model', data.text);
-      }
-      if (data.audioBase64) {
-        await playWavAudio(data.audioBase64);
-      }
+      await playVoiceResponse({
+        audioBase64: res.ok ? data.audioBase64 : null,
+        text: spokenGreeting,
+        speechLang: data.speechLang ?? locale,
+      });
+
       resumeAfterReply();
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') return;
       if (!isMountedRef.current) return;
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Unable to start voice conversation right now.'
-      );
+      appendTranscript('model', copy.greetingSpoken);
+      await speakWithBrowserTts(copy.greetingSpoken, locale);
       resumeAfterReply();
     } finally {
       abortControllerRef.current = null;
@@ -670,7 +801,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
             <button
               type="button"
               onClick={startVoiceSession}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#234B7A] px-5 py-2 text-xs font-semibold text-[#FAF8F5] whitespace-nowrap transition-colors hover:bg-[#1A385C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#234B7A]"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#234B7A] px-5 py-2.5 text-xs font-semibold text-[#FAF8F5] whitespace-nowrap transition-colors hover:bg-[#1A385C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#234B7A]"
             >
               <Mic className="h-4 w-4" aria-hidden="true" />
               <span>{copy.startButton}</span>
@@ -765,7 +896,10 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           </button>
         </div>
 
-        <div className="editorial-scroll flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-2.5">
+        <div
+          ref={transcriptScrollRef}
+          className="editorial-scroll flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-2.5"
+        >
           {transcripts.length === 0 ? (
             <p className="text-xs italic text-[#5C4D44]">
               {copy.transcriptPlaceholder}

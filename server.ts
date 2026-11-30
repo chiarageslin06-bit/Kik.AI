@@ -14,6 +14,7 @@ import {
 import {
   KIK_AI_SYSTEM_INSTRUCTION,
   buildChatHistoryContents,
+  detectPreferredLanguage,
   type ChatTurn,
 } from './src/lib/chiaraProfile';
 
@@ -57,7 +58,25 @@ function formatGeminiError(err: unknown): string {
   return raw || 'Unable to reach Kik.AI right now. Please try again.';
 }
 
+let ttsCooldownUntil = 0;
+let hydrogenQuotaUntil = 0;
+const greetingAudioCache = new Map<string, string>();
+
+function isDailyQuotaError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+  return (
+    msg.includes('resource_exhausted') ||
+    msg.includes('exceeded your current quota') ||
+    msg.includes('per day') ||
+    msg.includes('free_tier_requests') ||
+    msg.includes('rate-limit')
+  );
+}
+
 function isTransientError(err: unknown): boolean {
+  if (isDailyQuotaError(err)) {
+    return false;
+  }
   const msg = err instanceof Error ? err.message : String(err ?? '');
   return (
     msg.includes('503') ||
@@ -65,6 +84,10 @@ function isTransientError(err: unknown): boolean {
     msg.includes('429') ||
     msg.toLowerCase().includes('high demand')
   );
+}
+
+function shouldFallbackModel(err: unknown): boolean {
+  return isTransientError(err) || isDailyQuotaError(err);
 }
 
 async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
@@ -87,22 +110,43 @@ async function createStreamWithRetry(
   ai: GoogleGenAI,
   contents: ReturnType<typeof buildChatHistoryContents>
 ) {
-  return withRetry(() =>
-    ai.models.generateContentStream({
-      model: 'gemini-4-hydrogen',
-      contents,
-      config: {
-        systemInstruction: KIK_AI_SYSTEM_INSTRUCTION,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    })
-  );
+  const runStream = (modelName: string) =>
+    withRetry(() =>
+      ai.models.generateContentStream({
+        model: modelName,
+        contents,
+        config: {
+          systemInstruction: KIK_AI_SYSTEM_INSTRUCTION,
+          ...(modelName === 'gemini-4-hydrogen'
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+        },
+      })
+    );
+
+  if (Date.now() < hydrogenQuotaUntil) {
+    return runStream('gemini-3.1-flash-lite');
+  }
+
+  try {
+    return await runStream('gemini-4-hydrogen');
+  } catch (err) {
+    if (!shouldFallbackModel(err)) throw err;
+    if (isDailyQuotaError(err)) {
+      hydrogenQuotaUntil = Date.now() + 15 * 60 * 1000;
+    }
+    return runStream('gemini-3.1-flash-lite');
+  }
 }
 
-async function synthesizeSpeechWav(
+async function trySynthesizeSpeechWav(
   ai: GoogleGenAI,
   text: string
-): Promise<string> {
+): Promise<string | null> {
+  if (Date.now() < ttsCooldownUntil) {
+    return null;
+  }
+
   const v1alphaClient = getGeminiClient('v1alpha') ?? ai;
   const v1betaClient = getGeminiClient('v1beta') ?? ai;
 
@@ -132,23 +176,18 @@ async function synthesizeSpeechWav(
         },
       },
     },
-    {
-      client: v1alphaClient,
-      config: {
-        responseModalities: ['AUDIO'],
-      },
-    },
   ];
 
-  let lastErr: unknown;
   for (const attempt of attempts) {
     try {
-      const speechResponse = await withRetry(() =>
-        attempt.client.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
-          contents: [{ role: 'user', parts: [{ text }] }],
-          config: attempt.config,
-        })
+      const speechResponse = await withRetry(
+        () =>
+          attempt.client.models.generateContent({
+            model: 'gemini-3.8-flash-lite-tts',
+            contents: [{ role: 'user', parts: [{ text }] }],
+            config: attempt.config,
+          }),
+        2
       );
 
       const audioData =
@@ -157,13 +196,19 @@ async function synthesizeSpeechWav(
         return audioData;
       }
     } catch (err) {
-      lastErr = err;
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      if (isDailyQuotaError(err) || rawMsg.includes('429')) {
+        ttsCooldownUntil = Date.now() + 15 * 60 * 1000;
+        console.warn(
+          '[api/voice] Gemini TTS quota reached; using browser speech synthesis fallback for 15m.'
+        );
+        return null;
+      }
+      // Otherwise try next API version or gracefully fall back to browser speech
     }
   }
 
-  throw lastErr instanceof Error
-    ? lastErr
-    : new Error('Speech synthesis returned no audio.');
+  return null;
 }
 
 function stripMarkdownForSpeech(text: string): string {
@@ -186,48 +231,74 @@ async function startServer() {
   });
 
   app.post('/api/voice/speak', async (req: Request, res: Response) => {
-    const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error:
-          'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in Settings > Secrets.',
-      });
-      return;
-    }
-
-    const body = req.body as { text?: unknown; prompt?: unknown };
+    const body = req.body as {
+      text?: unknown;
+      prompt?: unknown;
+      lang?: unknown;
+    };
     const textInput =
       typeof body?.text === 'string' ? body.text.trim() : '';
     const promptInput =
       typeof body?.prompt === 'string' ? body.prompt.trim() : '';
+    const explicitLang =
+      body?.lang === 'en' || body?.lang === 'fr' || body?.lang === 'es'
+        ? body.lang
+        : null;
 
     if (!textInput && !promptInput) {
       res.status(400).json({ error: 'Text or prompt is required.' });
       return;
     }
 
+    const ai = getGeminiClient();
+
     try {
       let spokenText = textInput;
       if (!spokenText && promptInput) {
-        const reply = await withRetry(() =>
-          ai.models.generateContent({
-            model: 'gemini-4-hydrogen',
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: `${promptInput}\n\nRespond naturally as Kik.AI for spoken audio (2-4 crisp sentences, no markdown).`,
-                  },
-                ],
+        if (!ai) {
+          res.status(503).json({
+            error:
+              'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in Settings > Secrets.',
+          });
+          return;
+        }
+        const runSpeakPrompt = (modelName: string) =>
+          withRetry(() =>
+            ai.models.generateContent({
+              model: modelName,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: `${promptInput}\n\nRespond naturally as Kik.AI for spoken audio (2-4 crisp sentences, no markdown).`,
+                    },
+                  ],
+                },
+              ],
+              config: {
+                systemInstruction: KIK_AI_SYSTEM_INSTRUCTION,
+                ...(modelName === 'gemini-4-hydrogen'
+                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                  : {}),
               },
-            ],
-            config: {
-              systemInstruction: KIK_AI_SYSTEM_INSTRUCTION,
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          })
-        );
+            })
+          );
+
+        let reply;
+        if (Date.now() < hydrogenQuotaUntil) {
+          reply = await runSpeakPrompt('gemini-3.1-flash-lite');
+        } else {
+          try {
+            reply = await runSpeakPrompt('gemini-4-hydrogen');
+          } catch (primaryErr) {
+            if (!shouldFallbackModel(primaryErr)) throw primaryErr;
+            if (isDailyQuotaError(primaryErr)) {
+              hydrogenQuotaUntil = Date.now() + 15 * 60 * 1000;
+            }
+            reply = await runSpeakPrompt('gemini-3.1-flash-lite');
+          }
+        }
         spokenText = stripMarkdownForSpeech(reply.text ?? '');
       }
 
@@ -236,8 +307,30 @@ async function startServer() {
         return;
       }
 
-      const audioBase64 = await synthesizeSpeechWav(ai, spokenText);
-      res.json({ text: spokenText, audioBase64, mimeType: 'audio/wav' });
+      const speechLang =
+        explicitLang ?? detectPreferredLanguage(spokenText || promptInput);
+
+      let audioBase64: string | null =
+        greetingAudioCache.get(spokenText) ?? null;
+
+      if (!audioBase64 && ai) {
+        audioBase64 = await trySynthesizeSpeechWav(ai, spokenText);
+        if (audioBase64 && spokenText.length <= 280) {
+          if (greetingAudioCache.size >= 12) {
+            const oldestKey = greetingAudioCache.keys().next().value;
+            if (oldestKey) greetingAudioCache.delete(oldestKey);
+          }
+          greetingAudioCache.set(spokenText, audioBase64);
+        }
+      }
+
+      res.json({
+        text: spokenText,
+        audioBase64,
+        mimeType: audioBase64 ? 'audio/wav' : null,
+        speechLang,
+        ttsMode: audioBase64 ? 'gemini' : 'browser',
+      });
     } catch (err) {
       res.status(500).json({ error: formatGeminiError(err) });
     }
@@ -291,6 +384,7 @@ async function startServer() {
     try {
       let userTranscript = directText;
       let assistantText = '';
+      let speechLang: 'en' | 'fr' | 'es' = 'en';
 
       if (!userTranscript && audioBase64) {
         const audioContents = [
@@ -305,7 +399,7 @@ async function startServer() {
                 },
               },
               {
-                text: 'Listen carefully to the user audio. First transcribe what the user said verbatim in userTranscript (empty string if silent or unintelligible noise). Second, if there is speech, reply as Kik.AI in assistantReply using 2-4 crisp spoken sentences in the exact same language as the user (English, French, or Spanish), plain text with zero markdown symbols.',
+                text: "Listen carefully to the user audio. First transcribe what the user said verbatim in userTranscript (empty string if silent or unintelligible noise). Second, if there is speech, reply as Kik.AI in assistantReply using 2-4 crisp spoken sentences in the exact same language as the user ('en', 'fr', or 'es'), plain text with zero markdown symbols. Set language to 'en', 'fr', or 'es'.",
               },
             ],
           },
@@ -327,27 +421,41 @@ async function startServer() {
                   properties: {
                     userTranscript: { type: Type.STRING },
                     assistantReply: { type: Type.STRING },
+                    language: { type: Type.STRING },
                   },
-                  required: ['userTranscript', 'assistantReply'],
+                  required: ['userTranscript', 'assistantReply', 'language'],
                 },
               },
             })
           );
 
         let audioResponse;
-        try {
-          audioResponse = await runAudioTurn('gemini-4-hydrogen');
-        } catch (primaryErr) {
-          if (!isTransientError(primaryErr)) throw primaryErr;
+        if (Date.now() < hydrogenQuotaUntil) {
           audioResponse = await runAudioTurn('gemini-3.1-flash-lite');
+        } else {
+          try {
+            audioResponse = await runAudioTurn('gemini-4-hydrogen');
+          } catch (primaryErr) {
+            if (!shouldFallbackModel(primaryErr)) throw primaryErr;
+            if (isDailyQuotaError(primaryErr)) {
+              hydrogenQuotaUntil = Date.now() + 15 * 60 * 1000;
+            }
+            audioResponse = await runAudioTurn('gemini-3.1-flash-lite');
+          }
         }
 
         const parsed = JSON.parse((audioResponse.text ?? '{}').trim()) as {
           userTranscript?: string;
           assistantReply?: string;
+          language?: string;
         };
         userTranscript = (parsed.userTranscript ?? '').trim();
         assistantText = stripMarkdownForSpeech(parsed.assistantReply ?? '');
+        const parsedLang = parsed.language?.toLowerCase();
+        speechLang =
+          parsedLang === 'fr' || parsedLang === 'es' || parsedLang === 'en'
+            ? parsedLang
+            : detectPreferredLanguage(assistantText || userTranscript);
       } else {
         const turns: ChatTurn[] = [
           ...historyTurns,
@@ -372,13 +480,21 @@ async function startServer() {
           );
 
         let reply;
-        try {
-          reply = await runTextTurn('gemini-4-hydrogen');
-        } catch (primaryErr) {
-          if (!isTransientError(primaryErr)) throw primaryErr;
+        if (Date.now() < hydrogenQuotaUntil) {
           reply = await runTextTurn('gemini-3.1-flash-lite');
+        } else {
+          try {
+            reply = await runTextTurn('gemini-4-hydrogen');
+          } catch (primaryErr) {
+            if (!shouldFallbackModel(primaryErr)) throw primaryErr;
+            if (isDailyQuotaError(primaryErr)) {
+              hydrogenQuotaUntil = Date.now() + 15 * 60 * 1000;
+            }
+            reply = await runTextTurn('gemini-3.1-flash-lite');
+          }
         }
         assistantText = stripMarkdownForSpeech(reply.text ?? '');
+        speechLang = detectPreferredLanguage(userTranscript || assistantText);
       }
 
       if (!userTranscript) {
@@ -390,12 +506,14 @@ async function startServer() {
         throw new Error('Kik.AI could not generate a voice response.');
       }
 
-      const replyAudioBase64 = await synthesizeSpeechWav(ai, assistantText);
+      const replyAudioBase64 = await trySynthesizeSpeechWav(ai, assistantText);
       res.json({
         userTranscript,
         assistantText,
         audioBase64: replyAudioBase64,
-        mimeType: 'audio/wav',
+        mimeType: replyAudioBase64 ? 'audio/wav' : null,
+        speechLang,
+        ttsMode: replyAudioBase64 ? 'gemini' : 'browser',
       });
     } catch (err) {
       res.status(500).json({ error: formatGeminiError(err) });
