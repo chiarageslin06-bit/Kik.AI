@@ -12,7 +12,13 @@ import {
 } from './chiaraProfile';
 import { TRANSLATIONS } from './translations';
 import { parseChatMarkdown, parseInlineFormatting } from './chatFormatting';
-import { base64Pcm16ToFloat32, computeAudioRms, float32ToPcm16Base64 } from './audioUtils';
+import {
+  base64Pcm16ToFloat32,
+  computeAudioRms,
+  encodeWavBase64,
+  float32ToPcm16Base64,
+  resampleFloat32,
+} from './audioUtils';
 
 test('OPENING_MESSAGE contains required bilingual greeting and language prompt', () => {
   assert.ok(OPENING_MESSAGE.startsWith('Hello! Bonjour! I’m **Kik.AI**'));
@@ -128,4 +134,18 @@ test('PCM16 base64 encode/decode roundtrips cleanly within 16-bit quantization t
   }
   assert.ok(computeAudioRms(input) > 0.6);
   assert.equal(computeAudioRms(new Float32Array(0)), 0);
+});
+
+test('resampleFloat32 and encodeWavBase64 produce valid 16kHz RIFF WAV audio', () => {
+  const input48k = new Float32Array(4800).fill(0.25);
+  const resampled16k = resampleFloat32(input48k, 48000, 16000);
+  assert.equal(resampled16k.length, 1600);
+  assert.ok(Math.abs(resampled16k[100] - 0.25) < 0.001);
+
+  const wavBase64 = encodeWavBase64(resampled16k, 16000);
+  const bytes = Buffer.from(wavBase64, 'base64');
+  assert.equal(bytes.subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(bytes.subarray(8, 12).toString('ascii'), 'WAVE');
+  assert.equal(bytes.readUInt32LE(24), 16000);
+  assert.equal(bytes.length, 44 + 1600 * 2);
 });

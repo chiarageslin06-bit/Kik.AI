@@ -103,14 +103,20 @@ export interface LocalizedContent {
     statusIdle: string;
     statusConnecting: string;
     statusListening: string;
+    statusProcessing: string;
     statusMuted: string;
     statusSpeaking: string;
     statusError: string;
     helperText: string;
     startButton: string;
+    sendTurnButton: string;
     muteButton: string;
     unmuteButton: string;
     endButton: string;
+    noMicFallback: string;
+    typePlaceholder: string;
+    speakLabel: string;
+    youSpeaker: string;
     transcriptTitle: string;
     switchToText: string;
     transcriptPlaceholder: string;
@@ -257,21 +263,28 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
     },
     voice: {
       statusIdle: 'Ready for a live voice conversation',
-      statusConnecting: 'Connecting to Kik.AI voice…',
+      statusConnecting: 'Starting Kik.AI voice…',
       statusListening: 'Listening — speak in English, French, or Spanish',
+      statusProcessing: 'Kik.AI is preparing a spoken reply…',
       statusMuted: 'Microphone muted',
       statusSpeaking: 'Kik.AI is speaking…',
       statusError: 'Voice connection paused',
       helperText:
-        'Ask about Chiara’s Renault 5 launch at OMD, her 5th-year MBA leadership, or her international & sports background.',
+        'Tap once to speak with Kik.AI in English, French, or Spanish—or ask directly below to hear the spoken answer.',
       startButton: 'Start Voice Conversation',
+      sendTurnButton: 'Send Speech',
       muteButton: 'Mute Mic',
       unmuteButton: 'Unmute Mic',
       endButton: 'End Call',
-      transcriptTitle: 'Live Transcript',
+      noMicFallback:
+        'Microphone unavailable on this device or browser — type below or tap a suggested topic to hear Kik.AI speak.',
+      typePlaceholder: 'Type a question to hear Kik.AI answer aloud…',
+      speakLabel: 'Send & hear reply',
+      youSpeaker: 'You',
+      transcriptTitle: 'Voice Transcript',
       switchToText: 'Switch to text chat',
       transcriptPlaceholder:
-        'Live spoken transcription in English, French, or Spanish will appear here once the conversation begins.',
+        'Spoken questions and Kik.AI’s audio replies will appear here automatically.',
     },
     cvModal: {
       title: 'Chiara Geslin — Curriculum Vitae',
@@ -661,22 +674,29 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
       disclaimer: 'Les réponses s’appuient strictement sur le CV et le profil de Chiara Geslin.',
     },
     voice: {
-      statusIdle: 'Prêt pour une conversation vocale en direct',
-      statusConnecting: 'Connexion vocale avec Kik.AI…',
+      statusIdle: 'Prêt pour une conversation vocale',
+      statusConnecting: 'Démarrage de la voix Kik.AI…',
       statusListening: 'À l’écoute — parlez en français, anglais ou espagnol',
+      statusProcessing: 'Kik.AI prépare sa réponse vocale…',
       statusMuted: 'Microphone coupé',
       statusSpeaking: 'Kik.AI vous répond…',
       statusError: 'Connexion vocale interrompue',
       helperText:
-        'Posez des questions sur le lancement de la Renault 5 chez OMD, son rôle de déléguée en 5ème année de MBA ou ses expériences à l’étranger.',
+        'Touchez le bouton pour parler avec Kik.AI en français, anglais ou espagnol, ou écrivez ci-dessous pour écouter la réponse.',
       startButton: 'Démarrer l’appel vocal',
+      sendTurnButton: 'Envoyer ma question',
       muteButton: 'Couper le micro',
       unmuteButton: 'Réactiver le micro',
       endButton: 'Terminer l’appel',
-      transcriptTitle: 'Transcription en direct',
+      noMicFallback:
+        'Micro indisponible sur cet appareil ou navigateur — posez votre question ci-dessous pour entendre Kik.AI répondre à voix haute.',
+      typePlaceholder: 'Écrivez une question pour entendre Kik.AI…',
+      speakLabel: 'Envoyer et écouter',
+      youSpeaker: 'Vous',
+      transcriptTitle: 'Transcription vocale',
       switchToText: 'Passer à l’écrit',
       transcriptPlaceholder:
-        'La transcription en direct (français, anglais ou espagnol) apparaîtra ici dès le début de l’échange.',
+        'Vos questions orales et les réponses audio de Kik.AI apparaîtront ici.',
     },
     cvModal: {
       title: 'Chiara Geslin — Curriculum Vitae',
@@ -1067,22 +1087,29 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
       disclaimer: 'Las respuestas se basan estrictamente en el CV y perfil de Chiara Geslin.',
     },
     voice: {
-      statusIdle: 'Listo para una conversación de voz en vivo',
-      statusConnecting: 'Conectando con la voz de Kik.AI…',
+      statusIdle: 'Listo para una conversación por voz',
+      statusConnecting: 'Iniciando la voz de Kik.AI…',
       statusListening: 'Escuchando — habla en español, inglés o francés',
+      statusProcessing: 'Kik.AI está preparando su respuesta…',
       statusMuted: 'Micrófono silenciado',
       statusSpeaking: 'Kik.AI está hablando…',
       statusError: 'Conexión de voz en pausa',
       helperText:
-        'Pregunta por el lanzamiento del Renault 5 en OMD, su papel como delegada del MBA o su trayectoria internacional y deportiva.',
+        'Pulsa para hablar con Kik.AI en español, inglés o francés, o escribe abajo para escuchar la respuesta en voz alta.',
       startButton: 'Iniciar llamada de voz',
+      sendTurnButton: 'Enviar voz',
       muteButton: 'Silenciar micro',
       unmuteButton: 'Activar micro',
       endButton: 'Finalizar llamada',
-      transcriptTitle: 'Transcripción en vivo',
+      noMicFallback:
+        'Micrófono no disponible en este dispositivo o navegador — escribe abajo para escuchar la respuesta de Kik.AI en voz alta.',
+      typePlaceholder: 'Escribe una pregunta para oír a Kik.AI…',
+      speakLabel: 'Enviar y escuchar',
+      youSpeaker: 'Tú',
+      transcriptTitle: 'Transcripción de voz',
       switchToText: 'Cambiar a chat escrito',
       transcriptPlaceholder:
-        'La transcripción en español, inglés o francés aparecerá aquí al iniciar la conversación.',
+        'Tus preguntas habladas y las respuestas de audio de Kik.AI aparecerán aquí.',
     },
     cvModal: {
       title: 'Chiara Geslin — Currículum Vitae',

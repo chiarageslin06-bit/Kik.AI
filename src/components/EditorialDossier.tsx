@@ -325,8 +325,8 @@ export const EditorialDossier: React.FC<EditorialDossierProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-col gap-6 rounded-2xl border border-[#E2D9CE] bg-[#F2EDE6] p-6 sm:flex-row sm:items-center">
-            <ChiaraPortrait className="h-44 w-36 shrink-0" />
+          <div className="flex flex-col gap-6 rounded-2xl border border-[#E2D9CE] bg-[#F2EDE6] p-5 sm:p-6 sm:flex-row sm:items-center">
+            <ChiaraPortrait className="mx-auto w-40 sm:mx-0 sm:w-36 shrink-0" />
             <div className="space-y-4 min-w-0">
               <div>
                 <h2 className="font-serif text-xl font-semibold text-[#2D1E17]">
@@ -407,9 +407,9 @@ export const EditorialDossier: React.FC<EditorialDossierProps> = ({
     <div id="top" className="space-y-10">
       {/* Hero Split with LinkedIn Portrait */}
       <section aria-labelledby="hero-heading" className="space-y-6">
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-12 sm:items-stretch">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-12 sm:items-center">
           <div className="sm:col-span-4">
-            <ChiaraPortrait className="aspect-[3/4] w-full max-w-[230px] sm:max-w-none sm:h-full" />
+            <ChiaraPortrait className="mx-auto w-full max-w-[240px] sm:mx-0 sm:max-w-none" />
           </div>
 
           <div className="sm:col-span-8 flex flex-col justify-center space-y-3">

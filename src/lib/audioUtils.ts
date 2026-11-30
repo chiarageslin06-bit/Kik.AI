@@ -45,3 +45,83 @@ export function computeAudioRms(samples: Float32Array): number {
   }
   return Math.sqrt(sum / samples.length);
 }
+
+export function resampleFloat32(
+  samples: Float32Array,
+  fromRate: number,
+  toRate: number
+): Float32Array<ArrayBuffer> {
+  if (samples.length === 0 || fromRate <= 0 || toRate <= 0 || fromRate === toRate) {
+    const copy = new Float32Array(new ArrayBuffer(samples.length * 4));
+    copy.set(samples);
+    return copy;
+  }
+
+  const ratio = fromRate / toRate;
+  const outputLength = Math.max(1, Math.round(samples.length / ratio));
+  const output = new Float32Array(new ArrayBuffer(outputLength * 4));
+
+  for (let i = 0; i < outputLength; i++) {
+    const srcIndex = i * ratio;
+    const low = Math.floor(srcIndex);
+    const high = Math.min(samples.length - 1, low + 1);
+    const frac = srcIndex - low;
+    output[i] = samples[low] * (1 - frac) + samples[high] * frac;
+  }
+
+  return output;
+}
+
+export function encodeWavBase64(
+  samples: Float32Array,
+  sampleRate = 16000
+): string {
+  const numSamples = samples.length;
+  const dataByteLength = numSamples * 2;
+  const buffer = new ArrayBuffer(44 + dataByteLength);
+  const view = new DataView(buffer);
+
+  const writeAscii = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // AudioFormat = 1 (PCM)
+  view.setUint16(22, 1, true); // NumChannels = 1 (mono)
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true); // ByteRate = SampleRate * 1 * 16/8
+  view.setUint16(32, 2, true); // BlockAlign
+  view.setUint16(34, 16, true); // BitsPerSample
+  writeAscii(36, 'data');
+  view.setUint32(40, dataByteLength, true);
+
+  for (let i = 0; i < numSamples; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    const int16 = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+    view.setInt16(44 + i * 2, Math.round(int16), true);
+  }
+
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+export function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return buffer;
+}

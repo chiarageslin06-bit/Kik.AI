@@ -262,6 +262,7 @@ export const KikChatPanel: React.FC<KikChatPanelProps> = ({
         <LiveVoicePanel
           onReturnToText={() => setMode('text')}
           copy={voiceCopy}
+          quickPrompts={quickPrompts}
         />
       ) : (
         <>
