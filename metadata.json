@@ -1,0 +1,6 @@
+{
+  "name": "Kik.AI — Chiara Geslin Career Assistant",
+  "description": "Personal AI career assistant and interactive editorial dossier for Chiara Geslin, specializing in Brand Strategy, Customer Experience, International Marketing, and Events.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
