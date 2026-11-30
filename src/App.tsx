@@ -238,6 +238,7 @@ export default function App() {
         isOpen={isCvOpen}
         onClose={() => setIsCvOpen(false)}
         copy={content.cvModal}
+        content={content}
       />
     </div>
   );

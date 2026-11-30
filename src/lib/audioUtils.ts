@@ -188,3 +188,36 @@ export function selectBestSpeechVoice<T extends SpeechVoiceDescriptor>(
 
   return [...matching].sort((a, b) => score(b) - score(a))[0] ?? matching[0];
 }
+
+export function computeWavStatsBase64(wavBase64: string): {
+  sampleCount: number;
+  rms: number;
+  peak: number;
+} {
+  try {
+    const buffer = base64ToArrayBuffer(wavBase64);
+    if (buffer.byteLength <= 44) {
+      return { sampleCount: 0, rms: 0, peak: 0 };
+    }
+    const view = new DataView(buffer);
+    const sampleCount = Math.floor((buffer.byteLength - 44) / 2);
+    if (sampleCount <= 0) {
+      return { sampleCount: 0, rms: 0, peak: 0 };
+    }
+    let sumSq = 0;
+    let peak = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      const sample = view.getInt16(44 + i * 2, true) / 32768;
+      const abs = Math.abs(sample);
+      if (abs > peak) peak = abs;
+      sumSq += sample * sample;
+    }
+    return {
+      sampleCount,
+      rms: Math.sqrt(sumSq / sampleCount),
+      peak,
+    };
+  } catch {
+    return { sampleCount: 0, rms: 0, peak: 0 };
+  }
+}

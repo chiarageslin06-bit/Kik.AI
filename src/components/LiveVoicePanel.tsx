@@ -35,7 +35,8 @@ interface LiveVoicePanelProps {
 }
 
 const TARGET_SAMPLE_RATE = 16000;
-const SPEECH_RMS_THRESHOLD = 0.015;
+const SPEECH_RMS_THRESHOLD = 0.012;
+const MIN_CLIP_RMS = 0.004;
 const SILENCE_HANGOVER_MS = 1150;
 const MAX_RECORDED_SECONDS = 18;
 const SILENT_WAV_DATA_URI =
@@ -85,6 +86,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
   const activeBlobUrlRef = useRef<string | null>(null);
   const speechTimerRef = useRef<number | null>(null);
   const speechCheckIntervalRef = useRef<number | null>(null);
+  const playbackResolverRef = useRef<(() => void) | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -115,7 +117,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
     }
   }, [transcripts]);
 
-  const unlockAudio = useCallback(() => {
+  const unlockAudio = useCallback((prepareInputCtx = false) => {
     const AudioCtx = getAudioContextConstructor();
     if (AudioCtx) {
       if (!outputCtxRef.current || outputCtxRef.current.state === 'closed') {
@@ -123,6 +125,15 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       }
       if (outputCtxRef.current.state === 'suspended') {
         void outputCtxRef.current.resume().catch(() => undefined);
+      }
+
+      if (prepareInputCtx) {
+        if (!inputCtxRef.current || inputCtxRef.current.state === 'closed') {
+          inputCtxRef.current = new AudioCtx();
+        }
+        if (inputCtxRef.current.state === 'suspended') {
+          void inputCtxRef.current.resume().catch(() => undefined);
+        }
       }
     }
 
@@ -205,6 +216,12 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
     }
 
     isSpeakingRef.current = false;
+
+    if (playbackResolverRef.current) {
+      const resolvePending = playbackResolverRef.current;
+      playbackResolverRef.current = null;
+      resolvePending();
+    }
   }, []);
 
   const cleanupSession = useCallback(() => {
@@ -293,6 +310,17 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           }
           const decoded = await outCtx.decodeAudioData(wavBuffer.slice(0));
           await new Promise<void>((resolve) => {
+            let settled = false;
+            const finish = () => {
+              if (settled) return;
+              settled = true;
+              if (playbackResolverRef.current === finish) {
+                playbackResolverRef.current = null;
+              }
+              resolve();
+            };
+            playbackResolverRef.current = finish;
+
             const source = outCtx.createBufferSource();
             source.buffer = decoded;
             source.connect(outCtx.destination);
@@ -301,7 +329,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
               if (activeSourceRef.current === source) {
                 activeSourceRef.current = null;
               }
-              resolve();
+              finish();
             };
             source.start(0);
           });
@@ -319,11 +347,21 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
         activeBlobUrlRef.current = blobUrl;
 
         await new Promise<void>((resolve) => {
-          el.onended = () => resolve();
-          el.onerror = () => resolve();
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (playbackResolverRef.current === finish) {
+              playbackResolverRef.current = null;
+            }
+            resolve();
+          };
+          playbackResolverRef.current = finish;
+          el.onended = finish;
+          el.onerror = finish;
           el.muted = false;
           el.src = blobUrl;
-          void el.play().catch(() => resolve());
+          void el.play().catch(finish);
         });
 
         if (activeBlobUrlRef.current === blobUrl) {
@@ -357,6 +395,9 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
         const finish = () => {
           if (settled) return;
           settled = true;
+          if (playbackResolverRef.current === finish) {
+            playbackResolverRef.current = null;
+          }
           if (speechTimerRef.current !== null) {
             window.clearTimeout(speechTimerRef.current);
             speechTimerRef.current = null;
@@ -367,6 +408,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           }
           resolve();
         };
+        playbackResolverRef.current = finish;
 
         try {
           const synth = window.speechSynthesis;
@@ -393,7 +435,6 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
 
           synth.speak(utterance);
 
-          // Avoid stalling if browser has no system TTS voices (e.g., headless) or drops onend
           let elapsedMs = 0;
           speechCheckIntervalRef.current = window.setInterval(() => {
             elapsedMs += 350;
@@ -489,8 +530,10 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           );
         }
 
+        // HTTP turn is finished; allow interruption during audio playback
+        isProcessingRef.current = false;
+
         if (data.empty) {
-          isProcessingRef.current = false;
           resumeAfterReply();
           return;
         }
@@ -508,7 +551,6 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           speechLang: data.speechLang ?? locale,
         });
 
-        isProcessingRef.current = false;
         resumeAfterReply();
       } catch (err) {
         isProcessingRef.current = false;
@@ -521,7 +563,9 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
         );
         resumeAfterReply();
       } finally {
-        abortControllerRef.current = null;
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
       }
     },
     [appendTranscript, buildHistory, locale, playVoiceResponse, resumeAfterReply]
@@ -540,13 +584,18 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       return;
     }
 
+    if (computeAudioRms(merged) < MIN_CLIP_RMS) {
+      return;
+    }
+
     const wavBase64 = encodeWavBase64(merged, TARGET_SAMPLE_RATE);
     void submitVoiceTurn({ audioBase64: wavBase64 });
   }, [submitVoiceTurn]);
 
   const startVoiceSession = async () => {
     cleanupSession();
-    unlockAudio();
+    // Create and resume BOTH AudioContexts synchronously inside the user gesture (critical for iOS Safari)
+    unlockAudio(true);
     setErrorMessage(null);
     setStatus('connecting');
     setTranscripts([]);
@@ -581,7 +630,10 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
 
     if (stream && AudioCtx) {
       try {
-        const inputCtx = new AudioCtx();
+        const inputCtx =
+          inputCtxRef.current && inputCtxRef.current.state !== 'closed'
+            ? inputCtxRef.current
+            : new AudioCtx();
         if (inputCtx.state === 'suspended') {
           await inputCtx.resume().catch(() => undefined);
         }
@@ -662,13 +714,20 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       } catch {
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
+        if (inputCtxRef.current) {
+          inputCtxRef.current.close().catch(() => undefined);
+          inputCtxRef.current = null;
+        }
         setMicAvailable(false);
       }
     } else {
+      if (inputCtxRef.current) {
+        inputCtxRef.current.close().catch(() => undefined);
+        inputCtxRef.current = null;
+      }
       setMicAvailable(false);
     }
 
-    // Speak warm localized greeting immediately; never fail if Gemini TTS quota is reached
     try {
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -716,7 +775,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
     e.preventDefault();
     const trimmed = textInput.trim();
     if (!trimmed || isProcessingRef.current) return;
-    unlockAudio();
+    unlockAudio(false);
     stopPlayback();
     setTextInput('');
     void submitVoiceTurn({ text: trimmed });
@@ -724,7 +783,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
 
   const handleQuickSpeak = (prompt: string) => {
     if (isProcessingRef.current) return;
-    unlockAudio();
+    unlockAudio(false);
     stopPlayback();
     void submitVoiceTurn({ text: prompt });
   };
@@ -739,6 +798,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
   };
 
   const ringScale = 1 + audioLevel * 0.28;
+  const hasUserSpoken = transcripts.some((t) => t.role === 'user');
 
   return (
     <div className="flex flex-1 min-h-0 flex-col bg-[#FAF8F5]/75">
@@ -859,8 +919,8 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
           )}
         </div>
 
-        {/* Quick tap-to-hear prompts (works on every device with or without mic) */}
-        {transcripts.length === 0 && (
+        {/* Quick tap-to-hear prompts remain available until first question */}
+        {!hasUserSpoken && !hasActiveCall && (
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {quickPrompts.slice(0, 2).map((item) => (
               <button

@@ -125,6 +125,7 @@ export interface LocalizedContent {
   cvModal: {
     title: string;
     subtitle: string;
+    openTab: string;
     download: string;
     closeLabel: string;
   };
@@ -292,6 +293,7 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
     cvModal: {
       title: 'Chiara Geslin — Curriculum Vitae',
       subtitle: 'Brand Image · Customer Experience · International Marketing · Events',
+      openTab: 'Open PDF',
       download: 'Download PDF',
       closeLabel: 'Close CV preview',
     },
@@ -706,6 +708,7 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
     cvModal: {
       title: 'Chiara Geslin — Curriculum Vitae',
       subtitle: 'Image de marque · Expérience client · Marketing international · Événementiel',
+      openTab: 'Ouvrir le PDF',
       download: 'Télécharger le PDF',
       closeLabel: 'Fermer l’aperçu du CV',
     },
@@ -1121,6 +1124,7 @@ export const TRANSLATIONS: Record<SupportedLocale, LocalizedContent> = {
     cvModal: {
       title: 'Chiara Geslin — Currículum Vitae',
       subtitle: 'Imagen de marca · Experiencia de cliente · Marketing internacional · Eventos',
+      openTab: 'Abrir PDF',
       download: 'Descargar PDF',
       closeLabel: 'Cerrar vista previa del CV',
     },

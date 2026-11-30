@@ -56,9 +56,21 @@ export const KikChatPanel: React.FC<KikChatPanelProps> = ({
     }
   }, [messages, isStreaming]);
 
-  const sendMessage = useCallback(async (rawText: string) => {
+  const isStreamingRef = useRef(false);
+
+  useEffect(() => {
+    isStreamingRef.current = isStreaming;
+  }, [isStreaming]);
+
+  const sendMessage = useCallback(async (rawText: string, forceInterrupt = false) => {
     const trimmed = rawText.trim();
-    if (!trimmed || isStreaming) return;
+    if (!trimmed) return;
+    if (isStreamingRef.current) {
+      if (!forceInterrupt) return;
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      isStreamingRef.current = false;
+    }
 
     setErrorMsg(null);
     setInputValue('');
@@ -78,6 +90,7 @@ export const KikChatPanel: React.FC<KikChatPanelProps> = ({
 
     const nextHistory = [...messagesRef.current, userMsg];
     setMessages([...nextHistory, placeholderAssistant]);
+    isStreamingRef.current = true;
     setIsStreaming(true);
 
     const controller = new AbortController();
@@ -113,51 +126,59 @@ export const KikChatPanel: React.FC<KikChatPanelProps> = ({
       let buffer = '';
       let accumulatedText = '';
 
+      const processEventBlock = (evt: string) => {
+        const lines = evt.split(/\r?\n/);
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr) continue;
+
+          const payload = JSON.parse(payloadStr) as {
+            text?: string;
+            error?: string;
+            done?: boolean;
+          };
+
+          if (payload.error) {
+            throw new Error(payload.error);
+          }
+          if (payload.text) {
+            accumulatedText += payload.text;
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, text: accumulatedText } : m
+              )
+            );
+          }
+        }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split('\n\n');
+        const events = buffer.split(/\r?\n\r?\n/);
         buffer = events.pop() ?? '';
 
         for (const evt of events) {
-          const line = evt.trim();
-          if (!line.startsWith('data:')) continue;
-          const payloadStr = line.slice(5).trim();
-          if (!payloadStr) continue;
-
-          try {
-            const payload = JSON.parse(payloadStr) as {
-              text?: string;
-              error?: string;
-              done?: boolean;
-            };
-
-            if (payload.error) {
-              throw new Error(payload.error);
-            }
-            if (payload.text) {
-              accumulatedText += payload.text;
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantId ? { ...m, text: accumulatedText } : m
-                )
-              );
-            }
-          } catch (innerErr) {
-            if (innerErr instanceof Error && innerErr.message) {
-              throw innerErr;
-            }
-          }
+          processEventBlock(evt);
         }
+      }
+
+      if (buffer.trim()) {
+        processEventBlock(buffer);
       }
 
       if (!accumulatedText.trim()) {
         throw new Error('Kik.AI did not return a response. Please try again.');
       }
     } catch (err) {
-      if ((err as Error)?.name === 'AbortError') return;
+      if ((err as Error)?.name === 'AbortError') {
+        setMessages((prev) => prev.filter((m) => m.id !== assistantId || m.text.trim().length > 0));
+        return;
+      }
       const msg =
         err instanceof Error
           ? err.message
@@ -165,16 +186,19 @@ export const KikChatPanel: React.FC<KikChatPanelProps> = ({
       setErrorMsg(msg);
       setMessages((prev) => prev.filter((m) => m.id !== assistantId));
     } finally {
-      setIsStreaming(false);
-      abortControllerRef.current = null;
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        isStreamingRef.current = false;
+        setIsStreaming(false);
+      }
     }
-  }, [isStreaming]);
+  }, []);
 
   useEffect(() => {
     if (queuedPrompt && queuedPrompt.id !== lastQueuedIdRef.current) {
       lastQueuedIdRef.current = queuedPrompt.id;
       setMode('text');
-      void sendMessage(queuedPrompt.text);
+      void sendMessage(queuedPrompt.text, true);
     }
   }, [queuedPrompt, sendMessage]);
 

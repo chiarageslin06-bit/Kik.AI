@@ -15,6 +15,7 @@ import { parseChatMarkdown, parseInlineFormatting } from './chatFormatting';
 import {
   base64Pcm16ToFloat32,
   computeAudioRms,
+  computeWavStatsBase64,
   encodeWavBase64,
   float32ToPcm16Base64,
   resampleFloat32,
@@ -168,4 +169,21 @@ test('speechLangToBcp47 and selectBestSpeechVoice pick natural locale-matched vo
   assert.equal(selectBestSpeechVoice(voices, 'en')?.name, 'Google US English');
   assert.equal(selectBestSpeechVoice(voices, 'fr')?.name, 'Thomas');
   assert.equal(selectBestSpeechVoice(voices, 'es'), null);
+});
+
+test('computeWavStatsBase64 distinguishes silent WAV clips from audible speech WAV clips', () => {
+  const silentWav = encodeWavBase64(new Float32Array(1600), 16000);
+  const silentStats = computeWavStatsBase64(silentWav);
+  assert.equal(silentStats.sampleCount, 1600);
+  assert.equal(silentStats.rms, 0);
+  assert.equal(silentStats.peak, 0);
+
+  const audible = new Float32Array(1600);
+  for (let i = 0; i < audible.length; i++) {
+    audible[i] = Math.sin(i * 0.1) * 0.35;
+  }
+  const audibleStats = computeWavStatsBase64(encodeWavBase64(audible, 16000));
+  assert.equal(audibleStats.sampleCount, 1600);
+  assert.ok(audibleStats.rms > 0.2);
+  assert.ok(audibleStats.peak > 0.3);
 });

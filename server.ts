@@ -2,11 +2,11 @@ import 'dotenv/config';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
-import express, { Request, Response } from 'express';
+import express, { type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   GoogleGenAI,
-  LiveServerMessage,
+  type LiveServerMessage,
   Modality,
   ThinkingLevel,
   Type,
@@ -16,7 +16,8 @@ import {
   buildChatHistoryContents,
   detectPreferredLanguage,
   type ChatTurn,
-} from './src/lib/chiaraProfile';
+} from './src/lib/chiaraProfile.ts';
+import { computeWavStatsBase64 } from './src/lib/audioUtils.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 
@@ -38,6 +39,9 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI | null {
 
 function formatGeminiError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (isDailyQuotaError(err)) {
+    return 'Gemini API daily free-tier quota has been reached. You can switch to a billing-enabled API key in Settings > Secrets or retry after quota resets.';
+  }
   try {
     const outer = JSON.parse(raw) as { error?: { message?: string } };
     if (outer?.error?.message) {
@@ -387,6 +391,14 @@ async function startServer() {
       let speechLang: 'en' | 'fr' | 'es' = 'en';
 
       if (!userTranscript && audioBase64) {
+        if (mimeType.includes('wav')) {
+          const stats = computeWavStatsBase64(audioBase64);
+          if (stats.sampleCount < 2000 || stats.peak < 0.012 || stats.rms < 0.0025) {
+            res.json({ empty: true });
+            return;
+          }
+        }
+
         const audioContents = [
           ...buildChatHistoryContents(historyTurns),
           {
@@ -399,7 +411,7 @@ async function startServer() {
                 },
               },
               {
-                text: "Listen carefully to the user audio. First transcribe what the user said verbatim in userTranscript (empty string if silent or unintelligible noise). Second, if there is speech, reply as Kik.AI in assistantReply using 2-4 crisp spoken sentences in the exact same language as the user ('en', 'fr', or 'es'), plain text with zero markdown symbols. Set language to 'en', 'fr', or 'es'.",
+                text: "Listen strictly to the attached user audio. CRITICAL RULE: If the audio contains only silence, static, clicks, or background noise with no clear human speech, you MUST return userTranscript: '' and assistantReply: '' and NEVER invent or guess a question. Only if clear human speech is heard: (1) transcribe it verbatim in userTranscript, (2) reply as Kik.AI in assistantReply using 2-4 crisp spoken sentences in the exact same language ('en', 'fr', or 'es') without markdown symbols, and (3) set language to 'en', 'fr', or 'es'.",
               },
             ],
           },
